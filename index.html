@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Extractor SOS a Excel</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2430;--mut:#667085;--bd:#d7dce3;--ac:#e8742a;--acx:#fff;--ok:#1a7f4b;--er:#c0392b;--erbg:#fdecea;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171c;--card:#1d2229;--tx:#e8ebf0;--mut:#9aa4b2;--bd:#343b46;--ok:#4ac98a;--er:#ff8a7a;--erbg:#3a1f1c}}
+:root[data-theme="dark"]{--bg:#14171c;--card:#1d2229;--tx:#e8ebf0;--mut:#9aa4b2;--bd:#343b46;--ok:#4ac98a;--er:#ff8a7a;--erbg:#3a1f1c}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.4rem;margin:0 0 4px}p.s{color:var(--mut);margin:0 0 16px}
+#drop{border:2px dashed var(--ac);border-radius:12px;background:var(--card);padding:28px 16px;text-align:center;cursor:pointer}
+#drop.on{background:var(--erbg)}#drop b{color:var(--ac)}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}
+button{background:var(--ac);color:var(--acx);border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+button.g{background:transparent;color:var(--tx);border:1px solid var(--bd)}
+label{color:var(--mut);display:flex;gap:6px;align-items:center}
+.w{overflow-x:auto;background:var(--card);border:1px solid var(--bd);border-radius:12px}
+table{border-collapse:collapse;width:100%;min-width:760px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+th{background:var(--ac);color:var(--acx);font-size:.85rem}
+td.f{color:var(--mut)}td.bad{background:var(--erbg);color:var(--er);font-weight:600}
+#msg{color:var(--ok);font-weight:600;min-height:1.5em}
+.nt{color:var(--mut);font-size:.85rem;margin-top:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Extractor SOS a Excel</h1>
+<p class="s">Carga uno o varios PDF de Certificación de Viaje (SOS). Se detectan solas las 5 fechas y quedan listas para pegar en Excel.</p>
+<div id="drop"><b>Haz clic o arrastra aquí los PDF</b><br><span class="s">Puedes seleccionar varios a la vez</span>
+<input id="inp" type="file" accept="application/pdf" multiple hidden></div>
+<div class="bar">
+<button id="cp">Copiar para Excel</button>
+<button id="dx" hidden>Descargar Excel (.xlsx)</button>
+<button id="cl" class="g">Limpiar</button>
+<label><input type="checkbox" id="oG" checked> Incluir guía</label>
+<label><input type="checkbox" id="oA"> Incluir nombre de archivo</label>
+<label><input type="checkbox" id="oH"> Incluir encabezados</label>
+</div>
+<div id="msg"></div>
+<div class="w"><table>
+<thead><tr><th>Archivo</th><th>Guía</th><th>Fecha cargue</th><th>Cargue llegada</th><th>Cargue salida</th><th>Descargue llegada</th><th>Descargue salida</th></tr></thead>
+<tbody id="tb"></tbody></table></div>
+<p class="nt">Las fechas salen como dd/mm/aaaa hh:mm. Al pegar en Excel se convierten en fecha y hora reales. Los círculos de colores del PDF no hacen falta: el programa identifica el punto por la palabra CARGUE o DESCARGUE en su nombre. Si el PDF no trae enturne de cargue, las 2 celdas de cargue quedan vacías al copiar. Si no trae un punto llamado DESCARGUE, se toma el último punto listado como descargue y se avisa debajo del nombre del archivo. Las celdas en rojo no se encontraron; revisa ese PDF. Solo funciona con PDF con texto (no escaneados).</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const $=id=>document.getElementById(id),rows=[];
+const D="(\\d{4}-\\d{2}-\\d{2})\\s+(\\d{2}:\\d{2})(?::\\d{2})?";
+const fmt=(d,t)=>d.split("-").reverse().join("/")+" "+t;
+async function leer(file){
+  const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+  let txt="";
+  for(let i=1;i<=pdf.numPages;i++){
+    const c=await (await pdf.getPage(i)).getTextContent();
+    txt+=" "+c.items.map(x=>x.str).join(" ");
+  }
+  txt=txt.replace(/\s+/g," ");
+  const r={archivo:file.name,guia:"",fc:"",cl:"",cs:"",dl:"",ds:""};
+  let m=txt.match(new RegExp("N[uú]mero\\s+guia\\s*:\\s*([\\d-]+)","i"));if(m)r.guia=m[1];
+  m=txt.match(new RegExp("Fecha\\s+cargue\\s*:\\s*"+D,"i"));if(m)r.fc=fmt(m[1],m[2]);
+  const re=new RegExp("Punto\\s*:\\s*([^:]*?)\\s*Fecha\\s+LLegada\\s*:\\s*"+D+"\\s*Fecha\\s+Salida\\s*:\\s*"+D,"gi");
+  const pts=[];
+  while((m=re.exec(txt)))pts.push({n:m[1].trim(),a:fmt(m[2],m[3]),s:fmt(m[4],m[5])});
+  const car=pts.find(p=>/CARGUE/i.test(p.n)&&!/DESCARGUE/i.test(p.n));
+  let des=pts.find(p=>/DESCARGUE/i.test(p.n));
+  if(car){r.cl=car.a;r.cs=car.s;}else r.sc=true;
+  if(!des){
+    const otros=pts.filter(p=>p!==car);
+    des=otros[otros.length-1];
+    if(des)r.nota="Descargue tomado del último punto: "+des.n;
+  }
+  if(des){r.dl=des.a;r.ds=des.s;}
+  return r;
+}
+function pintar(){
+  $("tb").innerHTML=rows.map(r=>"<tr><td class='f'>"+r.archivo+(r.nota?"<br><small>"+r.nota+"</small>":"")+"</td><td>"+(r.guia||"")+"</td>"+
+   ["fc","cl","cs","dl","ds"].map(k=>r[k]?"<td>"+r[k]+"</td>":(r.sc&&(k=="cl"||k=="cs")?"<td class='f'>Sin enturne de cargue</td>":"<td class='bad'>No encontrada</td>")).join("")+"</tr>").join("");
+}
+async function cargar(files){
+  $("msg").textContent="Leyendo…";
+  for(const f of files){
+    if(!/\.pdf$/i.test(f.name))continue;
+    try{rows.push(await leer(f));}
+    catch(e){rows.push({archivo:f.name+" (error al leer)",guia:"",fc:"",cl:"",cs:"",dl:"",ds:""});}
+    pintar();
+  }
+  $("msg").textContent=rows.length+" archivo(s) procesado(s).";
+}
+function tsv(){
+  const L=[];
+  if($("oH").checked){
+    const h=[];if($("oA").checked)h.push("Archivo");if($("oG").checked)h.push("Guía");
+    L.push(h.concat(["Fecha cargue","Cargue llegada","Cargue salida","Descargue llegada","Descargue salida"]).join("\t"));
+  }
+  rows.forEach(r=>{
+    const c=[];if($("oA").checked)c.push(r.archivo);if($("oG").checked)c.push(r.guia);
+    L.push(c.concat([r.fc,r.cl,r.cs,r.dl,r.ds]).join("\t"));
+  });
+  return L.join("\n");
+}
+$("cp").onclick=async()=>{
+  if(!rows.length){$("msg").textContent="Primero carga al menos un PDF.";return;}
+  const t=tsv();
+  try{await navigator.clipboard.writeText(t);}
+  catch(e){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove();}
+  $("msg").textContent="Copiado. Ve a Excel y pega con Ctrl+V.";
+};
+$("cl").onclick=()=>{rows.length=0;pintar();$("msg").textContent="";};
+function serie(s){
+  const m=s&&s.match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/);
+  if(!m)return null;
+  return (Date.UTC(+m[3],+m[2]-1,+m[1],+m[4],+m[5])-Date.UTC(1899,11,30))/864e5;
+}
+let dl=null;
+(async()=>{try{if(window.claude&&claude.use){dl=await claude.use("downloads");if(dl)$("dx").hidden=false;}}catch(e){}})();
+$("dx").onclick=async()=>{
+  if(!rows.length){$("msg").textContent="Primero carga al menos un PDF.";return;}
+  const inA=$("oA").checked,inG=$("oG").checked;
+  const enc=[];if(inA)enc.push("Archivo");if(inG)enc.push("Guía");
+  const H=enc.concat(["Fecha cargue","Cargue llegada","Cargue salida","Descargue llegada","Descargue salida"]);
+  const ws=XLSX.utils.aoa_to_sheet([H]);
+  rows.forEach((r,i)=>{
+    let c=0;
+    const put=(v,z)=>{const a=XLSX.utils.encode_cell({r:i+1,c:c++});if(v===""||v==null)return;ws[a]=z?{t:"n",v,z}:{t:"s",v};};
+    if(inA)put(r.archivo);
+    if(inG)put(r.guia);
+    ["fc","cl","cs","dl","ds"].forEach(k=>put(serie(r[k]),"dd/mm/yyyy hh:mm"));
+  });
+  ws["!ref"]=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length,c:H.length-1}});
+  ws["!cols"]=H.map(()=>({wch:20}));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"SOS");
+  const buf=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  try{await dl.save({filename:"fechas_SOS.xlsx",data:buf});$("msg").textContent="Excel generado.";}
+  catch(e){$("msg").textContent=(e&&e.code=="declined")?"Descarga cancelada.":"No se pudo descargar el Excel. Usa Copiar para Excel.";}
+};
+const dz=$("drop");
+dz.onclick=()=>$("inp").click();
+$("inp").onchange=e=>{cargar([...e.target.files]);e.target.value="";};
+dz.ondragover=e=>{e.preventDefault();dz.classList.add("on");};
+dz.ondragleave=()=>dz.classList.remove("on");
+dz.ondrop=e=>{e.preventDefault();dz.classList.remove("on");cargar([...e.dataTransfer.files]);};
+</script>
+</body>
+</html>
